@@ -33,7 +33,7 @@ export const APP_NAME = 'nexbooks'
 const en: Texts = { ...ownEn, ...oidcWording(oidcEn, { singleAccount: false, invitations: true }) }
 const de: Texts = { ...ownDe, ...oidcWording(oidcDe, { singleAccount: false, invitations: true }) }
 /** The shared module has no French yet, so nexbooks keeps the French words of the module next to its own, in the same
- * shape as `oidc.en.json` (as nexdiary does). When the module brings `oidc.fr.json` itself, this file goes to the module. */
+ * shape as `oidc.en.json`. When the module brings `oidc.fr.json` itself, this file goes to the module. */
 const fr: Texts = { ...ownFr, ...oidcWording(oidcFr, { singleAccount: false, invitations: true }) }
 
 export const SHIPPED: Record<string, { name: string; texts: Texts }> = {

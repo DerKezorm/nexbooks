@@ -222,9 +222,10 @@ def test_the_language_of_a_new_account_follows_the_weight_too() -> None:
         return interface_language(Request({"type": "http", "headers": [(b"accept-language", accept.encode())]}))
 
     assert ask("en;q=0.2, de;q=0.9") == "de"
-    assert ask("fr, de;level=1;Q=0.5") == "de"
+    assert ask("it, de;level=1;Q=0.5") == "de"
     assert ask("DE-at") == "de"
-    assert ask("fr") == ""
+    assert ask("fr-FR, de;q=0.9") == "fr"
+    assert ask("it") == ""
 
 
 def test_the_words_of_the_server_are_those_of_the_interface() -> None:
