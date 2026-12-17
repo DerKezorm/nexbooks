@@ -1,5 +1,5 @@
 /**
- * Languages. English and German ship with the app; the operator can add more as JSON files, which the
+ * Languages. English, German and French ship with the app; the operator can add more as JSON files, which the
  * server offers under `/api/v1/locales`.
  *
  * English is always loaded and is the fallback: an added language may be incomplete, and whatever it leaves out
@@ -18,6 +18,8 @@ import oidcEn from '../vendor/nexoidc/oidc.en.json'
 import { oidcVariables, oidcWording } from '../vendor/nexoidc/oidc'
 import ownDe from './de.json'
 import ownEn from './en.json'
+import ownFr from './fr.json'
+import oidcFr from './oidc.fr.json'
 
 type Texts = Record<string, unknown>
 
@@ -30,10 +32,14 @@ export const APP_NAME = 'nexbooks'
  */
 const en: Texts = { ...ownEn, ...oidcWording(oidcEn, { singleAccount: false, invitations: true }) }
 const de: Texts = { ...ownDe, ...oidcWording(oidcDe, { singleAccount: false, invitations: true }) }
+/** The shared module has no French yet, so nexbooks keeps the French words of the module next to its own, in the same
+ * shape as `oidc.en.json` (as nexdiary does). When the module brings `oidc.fr.json` itself, this file goes to the module. */
+const fr: Texts = { ...ownFr, ...oidcWording(oidcFr, { singleAccount: false, invitations: true }) }
 
 export const SHIPPED: Record<string, { name: string; texts: Texts }> = {
   en: { name: 'English', texts: en },
   de: { name: 'Deutsch', texts: de },
+  fr: { name: 'Français', texts: fr },
 }
 
 export type LanguageOption = { code: string; name: string; added: boolean }
@@ -89,7 +95,7 @@ async function loadTexts(code: string): Promise<boolean> {
 }
 
 /**
- * Languages in the order of their names, the same everywhere in the family: Deutsch, English, and every added one
+ * Languages in the order of their names, the same everywhere in the family: Deutsch, English, Français, and every added one
  * in its place among them, never simply at the end.
  */
 export function byName(a: { name: string }, b: { name: string }): number {
