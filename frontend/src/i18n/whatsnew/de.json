@@ -1,4 +1,16 @@
 {
+  "0.3.0": {
+    "lead": "nexbooks spricht jetzt Französisch.",
+    "sections": [
+      {
+        "title": "Français",
+        "body": "nexbooks gibt es jetzt auch auf Französisch: jeder Text der App, die Anmeldung eingeschlossen. Es folgt deinem Browser, oder du wählst Französisch in deinem Profil als Sprache. Mails bleiben vorerst auf Englisch. Danke an Alan (github.com/AlanCretel), der es übersetzt hat.",
+        "where": "Mein Konto, Profil"
+      }
+    ],
+    "smallTitle": "Außerdem",
+    "small": []
+  },
   "0.2.0": {
     "lead": "nexbooks hat ein neues Zeichen: ein Regal mit drei Büchern.",
     "sections": [
