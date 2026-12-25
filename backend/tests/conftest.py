@@ -42,6 +42,7 @@ from app.models import MEMBER, OPERATOR, Account, AppChanges, AppGone, AppSeen, 
 from app.security import SESSION_COOKIE, brake, hash_password, start_session  # noqa: E402
 from app.services import (  # noqa: E402
     apikeys,
+    app_changes,
     backups,
     brakes,
     covers,
@@ -138,6 +139,7 @@ def clean_db(schema: None) -> Iterator[None]:
     totp.forget()
     updates.forget()
     apikeys.forget()
+    app_changes.forget()
     notices.forget()
     push.forget()
     passkeys.forget()

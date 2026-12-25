@@ -361,6 +361,96 @@ def test_a_marker_older_than_what_was_forgotten_or_never_given_is_410(shelf: She
     assert sync(shelf.ben_app, fresh["marker"])["items"] == []
 
 
+def forgotten(shelf: Shelf) -> int:
+    """A nexbooks older than 90 days: nobody touched the works since, and above their numbers a removal was forgotten.
+    Returns the floor."""
+    for number in range(4):
+        book(shelf.folder, f"Extra/{number}.epub", title=f"Extra Book {number}", authors=("Pia Hold",), language="en")
+    scan(shelf.library)
+    write("DELETE FROM works WHERE id = :work", work=shelf.works["Kite Season"])
+    with SessionLocal() as db:
+        assert app_changes.prune(db, clock.now() + timedelta(days=91)) == 1
+        floor = app_changes.latest(db)[1]
+        assert floor > max(db.scalars(select(Work.change_seq)))
+    return floor
+
+
+WHOLE = ["Extra Book 0", "Extra Book 1", "Extra Book 2", "Extra Book 3", "The Quiet Orchard"]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 5, 100])
+def test_the_whole_library_comes_in_pages_below_the_floor(shelf: Shelf, limit: int) -> None:
+    forgotten(shelf)
+    works, removed, marker = sync_all(shelf.ada_app, 0, limit)
+    assert titles(works) == WHOLE and removed == []
+    # The last marker is good for the next look, also after a restart, and news arrive with it.
+    app_changes.forget()
+    assert sync(shelf.ada_app, marker) == {"items": [], "removed": [], "marker": marker, "latest": marker}
+    write("UPDATE works SET title = 'Renamed' WHERE id = :work", work=shelf.works["The Quiet Orchard"])
+    assert [item["id"] for item in sync(shelf.ada_app, marker)["items"]] == [shelf.works["The Quiet Orchard"]]
+
+
+def test_only_the_pages_of_the_whole_library_go_below_the_floor(shelf: Shelf) -> None:
+    floor = forgotten(shelf)
+
+    def ask(client: Any, after: int, limit: int = 2) -> Any:
+        return client.get("/api/app/1/library", params={"after": after, "limit": limit})
+
+    first = sync(shelf.ada_app, 0, 2)
+    second = sync(shelf.ada_app, first["marker"], 2)
+    ends = {first["marker"], second["marker"]}
+    for after in range(1, floor):
+        assert ask(shelf.ada_app, after, 1000).status_code == (200 if after in ends else 410), after
+    # A page may be asked again (its answer got lost); another device of the same person never got these markers.
+    assert ask(shelf.ada_app, first["marker"]).json() == second
+    other = app_of(device_token(shelf.ada, "Ada's iPad"))
+    assert ask(other, first["marker"]).status_code == 410
+
+
+def test_what_goes_while_the_whole_library_is_read_comes_in_removed(shelf: Shelf) -> None:
+    forgotten(shelf)
+    first = sync(shelf.ada_app, 0, 2)
+    given = first["items"][0]["id"]
+    write("DELETE FROM works WHERE id = :work", work=given)
+    works, removed, _marker = sync_all(shelf.ada_app, first["marker"], 2)
+    assert removed == [given] and given not in works
+    assert len(works) == len(WHOLE) - 2
+
+
+def test_a_page_of_changes_is_no_page_of_the_whole_library(shelf: Shelf) -> None:
+    marker = sync(shelf.ada_app)["marker"]
+    for number in range(3):
+        book(shelf.folder, f"New/{number}.epub", title=f"New Book {number}", authors=("Pia Hold",), language="en")
+    scan(shelf.library)
+    page = sync(shelf.ada_app, marker, 1)
+    assert page["marker"] < page["latest"]
+    forgotten(shelf)
+    assert shelf.ada_app.get("/api/app/1/library", params={"after": page["marker"]}).status_code == 410
+
+
+def test_the_pages_of_the_whole_library_are_remembered_for_a_while_and_not_without_end(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    forgotten(shelf)
+    now = {"at": clock.monotonic()}
+    monkeypatch.setattr(clock, "monotonic", lambda: now["at"])
+
+    def ask(after: int) -> Any:
+        return shelf.ada_app.get("/api/app/1/library", params={"after": after, "limit": 1})
+
+    first = ask(0).json()["marker"]
+    now["at"] += app_changes.FULL_READ_SECONDS - 1
+    second = ask(first).json()["marker"]
+    now["at"] += 2
+    assert ask(first).status_code == 410 and ask(second).status_code == 200
+    now["at"] += app_changes.FULL_READ_SECONDS
+    assert ask(second).status_code == 410
+    # A library of more pages than there is room for comes to its end all the same.
+    monkeypatch.setattr(app_changes, "FULL_READ_PAGES", 2)
+    assert titles(sync_all(shelf.ada_app, 0, 1)[0]) == WHOLE
+    assert len(app_changes.full_reads) == 2
+
+
 def test_a_restored_database_sends_every_device_back_to_the_start(shelf: Shelf) -> None:
     from app.services import backups
 

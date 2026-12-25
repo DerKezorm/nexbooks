@@ -18,7 +18,8 @@ else whoever left a library would hear again of every change in it. A work that 
 after the marker, even when a work with the same number is in ``items`` (the app applies ``removed`` first): numbers are
 not given twice since schema 20, and this holds even if one ever was. What went is kept 90 days (``KEEP_GONE``); a
 device whose marker is older than what has been forgotten (``floor``), or newer than anything there is (a restored
-backup, another server), is told ``marker_too_old`` and starts again from nothing.
+backup, another server), is told ``marker_too_old`` and starts again from nothing. A device in the middle of that start
+is not such a device, though its marker is as low (``FullReads``).
 
 **Nothing to see, nothing to learn.** A person who is a member of no library gets ``latest`` 0 and nothing else: the
 number counts every write on the server, and it would tell them how much others write.
@@ -29,6 +30,8 @@ from __future__ import annotations
 import logging
 import secrets
 import sqlite3
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -49,6 +52,9 @@ logger = logging.getLogger("nexbooks.app")
 MAX_LIMIT = 1000
 #: How long a removal is kept for devices that were away.
 KEEP_GONE = timedelta(days=90)
+#: How long the next page of the whole library may take, and how many page ends are remembered at once (``FullReads``).
+FULL_READ_SECONDS = 3600.0
+FULL_READ_PAGES = 5000
 INSTALLATION_KEY = "installation_id"
 #: Set in a restored database before it is put in place: the newest number the server had before (``carry_over``).
 RESTORED_KEY = "app_restored_after"
@@ -58,6 +64,49 @@ def latest(db: Session) -> tuple[int, int]:
     """The newest number given out and the floor below which nothing is known any more."""
     row = db.execute(select(AppChanges.seq, AppChanges.floor).where(AppChanges.id == 1)).first()
     return (int(row[0]), int(row[1])) if row else (0, 0)
+
+
+class FullReads:
+    """Where the pages of the whole library (``after`` 0 and on) ended that devices are at just now.
+
+    A work nobody touches keeps its number for years, so most of a library lies below the floor once a removal was
+    forgotten. The end of such a page looks like the marker of a device that was away for more than 90 days, but
+    whoever asks with it began a moment ago and has missed nothing: what goes meanwhile has a higher number. Up to
+    0.3.2 both were told ``marker_too_old``, and the app fetched the first page again and again.
+
+    Exactly these markers go on, for the device they were given to. In memory: one worker, and after a restart in the
+    middle the device starts again and gets through."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        #: (device, marker) and when it runs out, the oldest first.
+        self._ends: OrderedDict[tuple[int, int], float] = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._ends)
+
+    def remember(self, device_id: int, marker: int) -> None:
+        now = clock.monotonic()
+        with self._lock:
+            self._ends[(device_id, marker)] = now + FULL_READ_SECONDS
+            self._ends.move_to_end((device_id, marker))
+            while len(self._ends) > FULL_READ_PAGES or next(iter(self._ends.values())) <= now:
+                self._ends.popitem(last=False)
+
+    def knows(self, device_id: int, marker: int) -> bool:
+        with self._lock:
+            return self._ends.get((device_id, marker), 0.0) > clock.monotonic()
+
+    def forget(self) -> None:
+        with self._lock:
+            self._ends.clear()
+
+
+full_reads = FullReads()
+
+
+def forget() -> None:
+    full_reads.forget()
 
 
 def _between_reads() -> None:
@@ -99,7 +148,8 @@ def page(db: Session, uid: int, device_id: int, after: int, limit: int) -> Page:
         db.commit()
         return Page()
     top, floor = latest(db)
-    if after > top or (after and after < floor):
+    full = after == 0 or full_reads.knows(device_id, after)
+    if after > top or (after < floor and not full):
         raise error("marker_too_old", "Start again from the beginning.", 410, latest=top)
     _between_reads()
     limit = max(1, min(limit, MAX_LIMIT))
@@ -129,6 +179,8 @@ def page(db: Session, uid: int, device_id: int, after: int, limit: int) -> Page:
     found.sort()
     taken = found[:limit]
     result = Page(latest=top, marker=taken[-1][0] if len(found) > limit else top)
+    if full and len(found) > limit:
+        full_reads.remember(device_id, result.marker)
     shown_ids = [ident for _seq, ident, gone in taken if not gone]
     result.removed = sorted({ident for _seq, ident, gone in taken if gone})
     if shown_ids:
