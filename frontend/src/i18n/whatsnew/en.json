@@ -1,4 +1,19 @@
 {
+  "0.3.2": {
+    "lead": "Two fixes: a slow disk no longer locks anyone out, and the lists in Discover are fresh again every night.",
+    "sections": [
+      {
+        "title": "No more errors on a slow disk",
+        "body": "When the disks under nexbooks are busy or asleep, every save took its time, and whoever only wanted to open a book or browse meanwhile got an error after 15 seconds. Reading now goes on while something else is being saved, in the browser, in the apps and on the e-reader.",
+        "where": "Everywhere"
+      }
+    ],
+    "smallTitle": "Also",
+    "small": [
+      "When a blocked release had two entries for one book, the nightly refresh of the lists failed, and a library could not be removed either. The entries now become one. What is blocked stays blocked.",
+      "A wish whose book is still awaited now stays, even when no list names the book any more. Before, the clean-up could remove it after 30 days."
+    ]
+  },
   "0.3.0": {
     "lead": "nexbooks now speaks French.",
     "sections": [

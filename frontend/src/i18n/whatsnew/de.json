@@ -1,4 +1,19 @@
 {
+  "0.3.2": {
+    "lead": "Zwei Fehlerbehebungen: Eine langsame Platte sperrt niemanden mehr aus, und die Listen in „Entdecken“ werden wieder jede Nacht frisch.",
+    "sections": [
+      {
+        "title": "Keine Fehler mehr bei langsamer Platte",
+        "body": "Sind die Platten unter nexbooks gerade beschäftigt oder schlafen, dauerte jedes Speichern, und wer in der Zeit nur ein Buch öffnen oder stöbern wollte, bekam nach 15 Sekunden eine Fehlermeldung. Lesen geht jetzt weiter, während ein anderer schreibt, im Browser, in den Apps und auf dem E-Reader.",
+        "where": "Überall"
+      }
+    ],
+    "smallTitle": "Außerdem",
+    "small": [
+      "Hatte eine gesperrte Ausgabe zu einem Buch zwei Einträge, scheiterte das nächtliche Auffrischen der Listen, und auch eine Bibliothek ließ sich dann nicht entfernen. Die Einträge werden jetzt zusammengelegt. Was gesperrt ist, bleibt gesperrt.",
+      "Ein Wunsch, auf dessen Buch noch gewartet wird, bleibt jetzt auch stehen, wenn keine Liste das Buch mehr nennt. Vorher konnte er nach 30 Tagen beim Aufräumen verschwinden."
+    ]
+  },
   "0.3.0": {
     "lead": "nexbooks spricht jetzt Französisch.",
     "sections": [
