@@ -37,6 +37,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ... import clock
+from ...db import note
 from ...models import SOURCES, Job, ShelfEntry, ShelfFetch
 from .. import genres, jobs
 from ..discover import foreign, markets
@@ -128,19 +129,26 @@ def queue(db: Session, source: str, market: str, shelf: str) -> bool:
 
 def want(db: Session, market: str) -> int:
     """A person looks at the shelves of a market: it is noted (so that the loop keeps them fresh), and what was never
-    fetched, or is old, is queued. Commits. Returns how many jobs were queued."""
+    fetched, or is old, is queued. Commits. Returns how many jobs were queued: none while another writer holds the
+    database, the next look queues them."""
     if market not in markets.MARKETS:
         return 0
     now = clock.now()
-    queued = 0
-    for source, shelf in units(market):
-        row = _row(db, source, market, shelf)
-        if row.wanted_at is None or (now - row.wanted_at).total_seconds() >= TOUCH_SECONDS:
-            row.wanted_at = now
-        if is_due(row, now) and queue(db, source, market, shelf):
-            queued += 1
+    queued: list[str] = []
+
+    def look() -> None:
+        for source, shelf in units(market):
+            row = _row(db, source, market, shelf)
+            if row.wanted_at is None or (now - row.wanted_at).total_seconds() >= TOUCH_SECONDS:
+                row.wanted_at = now
+            if is_due(row, now) and queue(db, source, market, shelf):
+                queued.append(shelf)
+        db.flush()
+
+    if not note(db, look):
+        return 0
     db.commit()
-    return queued
+    return len(queued)
 
 
 def enqueue_due(db: Session) -> int:

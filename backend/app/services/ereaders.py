@@ -37,10 +37,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from fastapi import Request
-from sqlalchemy import func, literal, select
+from sqlalchemy import func, literal, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from ..db import note
 from ..models import EREADER_KOBO, EREADER_KOSYNC, EREADER_OPDS, Account, EreaderLink, utcnow
 from . import settings_service, totp
 
@@ -170,8 +171,9 @@ def _caller(db: Session, kind: str, stored: str, username: str | None) -> Caller
     if totp.setup_required(db, account):
         # The operator requires a second factor this account has not set up: its connections wait like its sessions.
         return None
-    if row.last_used_at is None or now - row.last_used_at >= USED_EVERY:
-        row.last_used_at = now
+    used = update(EreaderLink).where(EreaderLink.id == row.id).values(last_used_at=now)
+    # Only a note: the caller goes on while another writer holds the database.
+    if (row.last_used_at is None or now - row.last_used_at >= USED_EVERY) and note(db, lambda: db.execute(used)):
         db.commit()
     link_id = row.id
     db.expunge(account)

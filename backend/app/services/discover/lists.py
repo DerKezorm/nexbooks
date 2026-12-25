@@ -26,7 +26,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ... import clock
-from ...db import SessionLocal
+from ...db import SessionLocal, note
 from ...models import SOURCES, ForeignBook, Job, ListEntry, ListFetch
 from .. import jobs
 from ..sources import apple, audible, config, hardcover, http
@@ -92,18 +92,23 @@ def queue(db: Session, source: str, market: str, unit: str) -> bool:
 
 def want(db: Session, market: str, list_names: tuple[str, ...]) -> None:
     """A person looks at lists of a market: it is noted (so that the loop keeps them fresh), and what was never
-    fetched, or is old, is queued. Commits."""
+    fetched, or is old, is queued. Commits. While another writer holds the database it is left to the next look."""
     if market not in markets.MARKETS:
         return
     now = clock.now()
-    for list_name in list_names:
-        for source, area, unit in units_for(market, list_name):
-            row = _row(db, source, area, unit)
-            if row.wanted_at is None or (now - row.wanted_at).total_seconds() >= TOUCH_SECONDS:
-                row.wanted_at = now
-            if is_due(row, now):
-                queue(db, source, area, unit)
-    db.commit()
+
+    def look() -> None:
+        for list_name in list_names:
+            for source, area, unit in units_for(market, list_name):
+                row = _row(db, source, area, unit)
+                if row.wanted_at is None or (now - row.wanted_at).total_seconds() >= TOUCH_SECONDS:
+                    row.wanted_at = now
+                if is_due(row, now):
+                    queue(db, source, area, unit)
+        db.flush()
+
+    if note(db, look):
+        db.commit()
 
 
 def enqueue_due(db: Session) -> int:

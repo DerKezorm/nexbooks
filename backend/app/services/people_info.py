@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clock
+from ..db import note
 from ..models import AUTHOR, Credit, Edition, Person, PersonInfo, Work
 from . import jobs, photos, settings_service
 from .readers.images import reduce_portrait
@@ -80,19 +81,26 @@ def enqueue_missing(db: Session, person_ids: list[int]) -> int:
         return 0
     now = clock.now()
     known = {row.person_id: row for row in db.scalars(select(PersonInfo).where(PersonInfo.person_id.in_(person_ids)))}
-    queued = 0
+    due = []
     for person_id in person_ids:
         info = known.get(person_id)
         if info is not None and info.checked_at is not None:
             wait = RECHECK_WITH_PHOTO if info.photo else RECHECK_WITHOUT
             if now - info.checked_at < wait:
                 continue
-        jobs.enqueue(db, KIND, ref=person_id)
-        queued += 1
-        if queued >= QUEUE_PER_VISIT:
+        due.append(person_id)
+        if len(due) >= QUEUE_PER_VISIT:
             break
+
+    def queue() -> None:
+        for person_id in due:
+            jobs.enqueue(db, KIND, ref=person_id)
+
+    # Whoever opens the page only reads: while another writer holds the database, the next visit queues them.
+    if not due or not note(db, queue):
+        return 0
     db.commit()
-    return queued
+    return len(due)
 
 
 def _info(db: Session, person_id: int) -> PersonInfo:

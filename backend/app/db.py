@@ -48,10 +48,12 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, Engine, create_engine, event, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
 from .config import get_settings
+from .held_database import HeldDatabase
 from .models import Base
 
 logger = logging.getLogger("nexbooks.db")
@@ -62,6 +64,8 @@ _settings.data_dir.mkdir(parents=True, exist_ok=True)
 #: How long a write waits for another one to finish. Every writer keeps its transactions short; this is the margin
 #: for a slow disk, not a wait anybody should see.
 BUSY_SECONDS = 15
+#: How long a mere note waits ("last used" of a key, a device, a session; ``note``): whoever reads must not wait for it.
+NOTE_WAIT_MS = 250
 
 #: The version of the schema the models describe.
 SCHEMA_VERSION = 31
@@ -485,6 +489,45 @@ def _pragmas(dbapi_connection: Any, _record: Any) -> None:
 
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def database_busy(exc: BaseException) -> bool:
+    """SQLite's "database is locked" (or "busy"), however deep in the chain of causes."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, sqlite3.OperationalError) and ("locked" in str(seen) or "busy" in str(seen)):
+            return True
+        # SQLAlchemy keeps the driver's error as ``orig`` (and as the cause, when it raised it itself).
+        seen = getattr(seen, "orig", None) or seen.__cause__ or seen.__context__
+    return False
+
+
+def note(db: Session, write: Callable[[], object]) -> bool:
+    """``write`` puts down something the request does not need ("last used"), as the first write of its session. When
+    another writer holds the database it waits only a moment, then the note is left out and False comes back: the next
+    request puts it down. An ordinary write would wait ``BUSY_SECONDS`` and then fail, and with it a request that only
+    reads. Rows read before are read again after a note that was left out (its rollback forgets them)."""
+    connection = db.connection()
+    connection.exec_driver_sql(f"PRAGMA busy_timeout={NOTE_WAIT_MS}")
+    try:
+        write()
+    except OperationalError as exc:
+        if not database_busy(exc):
+            raise
+        # Gives the connection back as well; the next statement opens one with the usual wait.
+        known = [row for row in db if row not in db.new]
+        db.rollback()
+        for row in known:
+            db.refresh(row)
+        logger.debug("The database is busy, \"last used\" is noted next time")
+        return False
+    connection.exec_driver_sql(f"PRAGMA busy_timeout={BUSY_SECONDS * 1000}")
+    return True
+
+
+#: One connection stays open while the server runs (``main.lifespan``), or every writer makes the write-ahead log anew
+#: and waits for the disk with the lock: requests and jobs alike then gave up with "database is locked".
+held = HeldDatabase(engine, _settings.database_path)
 
 
 def get_db() -> Iterator[Session]:

@@ -29,6 +29,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .. import clock
+from ..db import note
 from ..errors import error
 from ..models import Account, AppRequest, Device, utcnow
 
@@ -151,8 +152,9 @@ def authenticate(db: Session, token: str | None) -> tuple[Device, Account] | Non
     # name could otherwise cut off every device of the account. A block by the operator stops it all.
     if account is None or account.blocked_at is not None:
         return None
-    if row.last_used_at is None or now - row.last_used_at >= USED_EVERY:
-        row.last_used_at = now
+    used = update(Device).where(Device.id == row.id).values(last_used_at=now)
+    # Only a note: the caller goes on while another writer holds the database.
+    if (row.last_used_at is None or now - row.last_used_at >= USED_EVERY) and note(db, lambda: db.execute(used)):
         db.commit()
     db.expunge(row)
     return row, account

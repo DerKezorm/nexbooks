@@ -27,9 +27,10 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from ..db import note
 from ..models import Account, ApiKey, utcnow
 from . import settings_service, totp
 
@@ -113,8 +114,9 @@ def authenticate(db: Session, token: str | None) -> Caller | None:
     if totp.setup_required(db, account):
         # The operator requires a second factor this account has not set up: its keys wait like its sessions.
         return None
-    if row.last_used_at is None or now - row.last_used_at >= USED_EVERY:
-        row.last_used_at = now
+    used = update(ApiKey).where(ApiKey.id == row.id).values(last_used_at=now)
+    # Only a note: the caller goes on while another writer holds the database.
+    if (row.last_used_at is None or now - row.last_used_at >= USED_EVERY) and note(db, lambda: db.execute(used)):
         db.commit()
     if row.scope not in SCOPES:
         # A scope this version does not know (a row edited by hand): it opens nothing, rather than something.

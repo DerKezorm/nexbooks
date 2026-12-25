@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, private
 from .config import get_settings
-from .db import SessionLocal, init_db
+from .db import SessionLocal, held, init_db
 from .errors import detail
 from .middleware import (
     FileGateMiddleware,
@@ -168,7 +168,11 @@ async def _sweep_forever(stop: asyncio.Event) -> None:
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     logs.setup()
     backups.apply_pending()
+    # The steps of a new version run by themselves, before anything else has the database.
     init_db()
+    # From now on one connection stays open until the server stops, or every writer makes the write-ahead log anew
+    # (``held_database``).
+    held.open()
     # A hand-over a stop of the server left half done (no request is running now): over, and its wish searches again.
     with SessionLocal() as db:
         procure_loading.reap_sending(db)
@@ -221,6 +225,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await asyncio.to_thread(notices.settle, 10)
+        held.close()
         logger.info("nexbooks stopped")
 
 

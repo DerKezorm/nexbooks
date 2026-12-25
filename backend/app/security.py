@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from . import clock
 from .config import get_settings
+from .db import note
 from .models import STAGE_FULL, Account, AppPairing, AppRequest, AuthSession, Device, EreaderLink
 
 logger = logging.getLogger("nexbooks.auth")
@@ -153,13 +154,18 @@ def current_session(db: Session, token: str | None, ip: str | None = None) -> tu
     if account is None or account.blocked_at is not None:
         return None
     if session.stage == STAGE_FULL and (now - session.last_seen_at).total_seconds() > TOUCH_SECONDS:
-        session.last_seen_at = now
-        account.last_seen_at = now
-        if ip:
-            session.ip = ip[:64]
-        if session.remember:
-            session.expires_at = session_expiry(True, STAGE_FULL, now)
-        db.commit()
+        def seen() -> None:
+            session.last_seen_at = now
+            account.last_seen_at = now
+            if ip:
+                session.ip = ip[:64]
+            if session.remember:
+                session.expires_at = session_expiry(True, STAGE_FULL, now)
+            db.flush()
+
+        # Only a note: an open page reads on while another writer holds the database, the next request writes it down.
+        if note(db, seen):
+            db.commit()
     return session, account
 
 

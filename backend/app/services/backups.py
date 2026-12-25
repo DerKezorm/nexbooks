@@ -819,10 +819,14 @@ def _swap(pending: Path) -> dict[str, Any]:
                 key_staged.chmod(0o600)
             except OSError:
                 pass
-        os.replace(staged, target)
-        # Left behind, SQLite would read the old database's WAL into the restored one.
-        for suffix in ("-wal", "-shm", "-journal"):
-            target.with_name(target.name + suffix).unlink(missing_ok=True)
+        # (At the start nothing holds the database yet; whatever does lets go for the swap and takes the new one.)
+        from ..db import held
+
+        with held.released():
+            os.replace(staged, target)
+            # Left behind, SQLite would read the old database's WAL into the restored one.
+            for suffix in ("-wal", "-shm", "-journal"):
+                target.with_name(target.name + suffix).unlink(missing_ok=True)
         if key_staged.is_file():
             os.replace(key_staged, key)
     finally:
