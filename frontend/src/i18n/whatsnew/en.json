@@ -1,4 +1,16 @@
 {
+  "0.3.3": {
+    "lead": "One fix: the iPhone and iPad app loads large libraries in full again.",
+    "sections": [
+      {
+        "title": "Large libraries in the app",
+        "body": "With more than 500 books in a library, the app got stuck when it had to load everything anew, and fetched the same beginning again and again. This happened once a backup had been restored or a book had been removed more than 90 days ago. Now it loads the library to its end. There is nothing to change in the app.",
+        "where": "iPhone and iPad app"
+      }
+    ],
+    "smallTitle": "Also",
+    "small": []
+  },
   "0.3.2": {
     "lead": "Two fixes: a slow disk no longer locks anyone out, and the lists in Discover are fresh again every night.",
     "sections": [

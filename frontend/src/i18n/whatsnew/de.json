@@ -1,4 +1,16 @@
 {
+  "0.3.3": {
+    "lead": "Eine Fehlerbehebung: Die App für iPhone und iPad lädt auch große Bibliotheken wieder vollständig.",
+    "sections": [
+      {
+        "title": "Große Bibliotheken in der App",
+        "body": "Hatte eine Bibliothek mehr als 500 Bücher, blieb die App hängen, wenn sie alles neu laden musste, und holte immer wieder denselben Anfang. Das passierte, sobald eine Sicherung eingespielt oder ein Buch vor mehr als 90 Tagen entfernt worden war. Jetzt lädt sie die Bibliothek bis zum Ende. An der App musst du nichts ändern.",
+        "where": "iPhone- und iPad-App"
+      }
+    ],
+    "smallTitle": "Außerdem",
+    "small": []
+  },
   "0.3.2": {
     "lead": "Zwei Fehlerbehebungen: Eine langsame Platte sperrt niemanden mehr aus, und die Listen in „Entdecken“ werden wieder jede Nacht frisch.",
     "sections": [
