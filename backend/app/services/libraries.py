@@ -306,8 +306,11 @@ def remove(db: Session, library: Library) -> None:
     db.execute(delete(Job).where(Job.kind == "scan", Job.ref == library_id, Job.state == "queued"))
     db.execute(delete(Library).where(Library.id == library_id))
     db.flush()
+    from .procure import blocklist
+
     for work_id in touched:
         if not db.scalar(select(func.count(Edition.id)).where(Edition.work_id == work_id)):
+            blocklist.let_go(db, work_ids=[work_id])
             db.execute(delete(Work).where(Work.id == work_id))
         else:
             work = db.get(Work, work_id)

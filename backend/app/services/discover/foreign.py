@@ -25,7 +25,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from ... import clock
-from ...models import CatalogWork, ForeignBook, Job, ListEntry, ListFetch, ShelfEntry, ShelfFetch, Wish
+from ...models import CatalogWork, ForeignBook, Job, ListEntry, ListFetch, ProcureWish, ShelfEntry, ShelfFetch, Wish
 from .. import genres, jobs
 from ..browse import cache as shelf_cache
 from ..readers.images import reduce_cover
@@ -548,15 +548,26 @@ def expire_pictures(db: Session) -> int:
 
 def prune(db: Session) -> int:
     """Forgets the books nothing names any more: not in a list, not on anybody's wish list, not a work of the catalogue
-    of an author and not named for ``KEEP_DAYS``. Their covers go with them. Returns how many books went."""
+    of an author, not waited for by an open wish (it would go with the book) and not named for ``KEEP_DAYS``. Their
+    covers go with them. Returns how many books went."""
+    from ..procure import blocklist
+
     cutoff = clock.now() - timedelta(days=KEEP_DAYS)
     listed = select(ListEntry.foreign_id)
     shelved = select(ShelfEntry.foreign_id)
     wished = select(Wish.foreign_id)
     catalogued = select(CatalogWork.foreign_id).where(CatalogWork.foreign_id.is_not(None))
-    gone = db.execute(delete(ForeignBook).where(ForeignBook.seen_at < cutoff, ForeignBook.id.not_in(listed),
-                                                ForeignBook.id.not_in(shelved), ForeignBook.id.not_in(wished),
-                                                ForeignBook.id.not_in(catalogued))).rowcount or 0
+    awaited = select(ProcureWish.foreign_id).where(ProcureWish.foreign_id.is_not(None), ProcureWish.state != "done")
+    unnamed = (ForeignBook.seen_at < cutoff, ForeignBook.id.not_in(listed), ForeignBook.id.not_in(shelved),
+               ForeignBook.id.not_in(wished), ForeignBook.id.not_in(catalogued), ForeignBook.id.not_in(awaited))
+    ids = list(db.scalars(select(ForeignBook.id).where(*unnamed)))
+    # The blocked releases of these books wait for them under their key from now on.
+    blocklist.let_go(db, foreign_ids=ids)
+    gone = 0
+    for start in range(0, len(ids), 500):
+        # (Asked again: a book somebody named meanwhile stays.)
+        some = delete(ForeignBook).where(ForeignBook.id.in_(ids[start:start + 500]), *unnamed)
+        gone += db.execute(some).rowcount or 0
     db.commit()
     if gone:
         shelf_cache.forget()

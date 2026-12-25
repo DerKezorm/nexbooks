@@ -5,6 +5,8 @@
   of the title and what tells a volume from the next, folded). When the book is looked for again, under a new work, the
   entries that wait under its key attach to it. An entry of a book of the sources counts for a work under the same key
   too (the same book, before it came into a library); an entry of a work belongs to that work alone.
+* When two entries of one release lose their books, both would wait under the same key, where only one may stand. They
+  become one before the books go (``let_go``), which turns down whatever either of them did.
 * A release is blocked when an entry of its book has its name with the same protocol (the name folded: dots, spaces
   and case do not matter), or the info hash of a torrent.
 * **Who sees and changes it**: whoever may ask for books in the library the release was blocked for (the right
@@ -24,13 +26,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, event, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ... import clock
 from ...errors import error
-from ...models import Account, BlocklistEntry, Download, ForeignBook, SearchRelease
+from ...models import Account, BlocklistEntry, Download, ForeignBook, SearchRelease, Work
 from .. import book_words, libraries, works
 from ..readers import names
 from ..readers.text import fold
@@ -144,6 +146,63 @@ def adopt(db: Session, *, work_id: int | None, foreign_id: int | None, key: str)
             row.foreign_id = foreign_id
         have.add((row.title_key, row.protocol))
     db.flush()
+
+
+def let_go(db: Session, *, work_ids: Iterable[int] = (), foreign_ids: Iterable[int] = ()) -> None:
+    """Before these works and books of the sources are deleted: the database takes them off their entries, which then
+    wait under their key. Of two entries of one release only one may wait there (``uq_blocklist_orphan``), and the
+    deletion would break off; so they become one here. The one that loses its book now stays rather than the one that
+    waits already: whoever made it a moment ago goes on with its number (``wrong``, ``attach``). Works and books
+    deleted through the session come here by themselves (``_before_flush``), a ``DELETE`` in bulk calls it. Does not
+    commit."""
+    leaving: dict[int, Any] = {}
+    columns = (BlocklistEntry.id, BlocklistEntry.book_key, BlocklistEntry.title_key, BlocklistEntry.protocol,
+               BlocklistEntry.reason, BlocklistEntry.info_hash, BlocklistEntry.library_id, BlocklistEntry.by_user_id)
+    for column, ids in ((BlocklistEntry.work_id, sorted(work_ids)), (BlocklistEntry.foreign_id, sorted(foreign_ids))):
+        for start in range(0, len(ids), 500):
+            for row in db.execute(select(*columns).where(column.in_(ids[start:start + 500]))):
+                leaving[row.id] = row
+    stays: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for _id, row in sorted(leaving.items(), reverse=True):
+        place = (row.book_key, row.title_key, row.protocol)
+        others = [row] if place in stays else []
+        if place not in stays:
+            stays[place] = dict(row._mapping)
+            others = list(db.execute(select(*columns).where(
+                BlocklistEntry.work_id.is_(None), BlocklistEntry.foreign_id.is_(None),
+                BlocklistEntry.book_key == row.book_key, BlocklistEntry.title_key == row.title_key,
+                BlocklistEntry.protocol == row.protocol)))
+        for other in others:
+            _join(db, stays[place], dict(other._mapping))
+
+
+def _join(db: Session, stays: dict[str, Any], goes: dict[str, Any]) -> None:
+    """Two entries of one release as one that turns down whatever either did."""
+    values: dict[str, Any] = {}
+    for name in ("info_hash", "library_id"):
+        if not stays[name] and goes[name]:
+            values[name] = goes[name]
+    mine, theirs = _language_of_reason(stays["reason"]), _language_of_reason(goes["reason"])
+    if mine and not theirs:
+        # Turned down for every wish, not only for those that do not take its language.
+        values.update(reason=goes["reason"], by_user_id=goes["by_user_id"])
+    elif mine and mine != theirs:
+        # Each kept it from the wishes of the other's language: without a language it counts for all of them.
+        values["reason"] = LANGUAGE_REASON
+    db.execute(delete(BlocklistEntry).where(BlocklistEntry.id == goes["id"]))
+    if values:
+        db.execute(update(BlocklistEntry).where(BlocklistEntry.id == stays["id"]).values(**values))
+        stays.update(values)
+
+
+@event.listens_for(Session, "before_flush")
+def _before_flush(db: Session, _context: Any, _instances: Any) -> None:
+    if not db.deleted:
+        return
+    work_ids = [row.id for row in db.deleted if isinstance(row, Work)]
+    foreign_ids = [row.id for row in db.deleted if isinstance(row, ForeignBook)]
+    if work_ids or foreign_ids:
+        let_go(db, work_ids=work_ids, foreign_ids=foreign_ids)
 
 
 def attach(db: Session, entry_id: int, foreign_id: int) -> None:
@@ -305,4 +364,4 @@ def unblock(db: Session, account: Account, entry_id: int) -> None:
 
 
 __all__ = ["LANGUAGE_REASON", "REASONS", "Blocked", "adopt", "block", "blocked_for", "book_key", "count", "entries_for",
-           "get", "key_of", "listing", "matches", "reason_of", "to_work", "unblock"]
+           "get", "key_of", "let_go", "listing", "matches", "reason_of", "to_work", "unblock"]
